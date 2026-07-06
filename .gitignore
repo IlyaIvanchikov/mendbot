@@ -1,0 +1,18 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Editor-local config
+.vscode/
+.serena/
+
+# Pipeline reports (generated at runtime)
+reports/
+.envworktrees/

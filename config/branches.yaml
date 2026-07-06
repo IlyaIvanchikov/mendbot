@@ -1,0 +1,9 @@
+# Maps Jira fix-version -> base branch, with per-repo overrides.
+# Edit for your org.
+default:
+  "1.0": main
+  "1.1": develop
+overrides:
+  payment-api:
+    "1.0": release/1.0
+pr_target: main

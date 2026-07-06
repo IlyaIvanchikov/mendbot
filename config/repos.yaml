@@ -1,0 +1,9 @@
+# Maps Sentry project names -> GitHub repo + language.
+# Edit for your org.
+sentry_project_map:
+  BILLING-SERVICE:
+    repo: billing-service
+    lang: typescript
+  PAYMENT-API:
+    repo: payment-api
+    lang: python

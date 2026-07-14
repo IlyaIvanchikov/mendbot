@@ -5,9 +5,10 @@ import logging
 import os
 import time
 
-from config import AppConfig, SecondaryReviewConfig, extract_fix_version_number, load_pricing, resolve_base_branch, resolve_pr_target
+from config import AppConfig, SecondaryReviewConfig, extract_fix_version_number, load_branches_config, load_pricing, load_repos_config, resolve_base_branch, resolve_pr_target
 from pipeline.formatters import format_metrics_report, format_metrics_slack
 from pipeline.metrics import PipelineMetrics
+from pipeline import outcomes
 from pipeline.ui import PipelineUI, Stage
 from services import sentry as sentry_service
 from services.agent import AgentClient, run_git_sync
@@ -25,7 +26,7 @@ from services.verification import verify_fix
 from services.git import create_worktree, remove_worktree, push_branch, create_pr, delete_remote_branch, update_pr_body
 from services.jira import JiraTicket, generate_branch_name
 from services.reports import ReportManager
-from services.repo_resolver import resolve_repo, get_available_repos_list
+from services.repo_resolver import resolve_repo
 from slack.interactions import parse_repo_selection, parse_branch_selection
 from slack.messages import (
     format_short_diagnostic,
@@ -65,28 +66,37 @@ class Orchestrator:
                 )
             )
 
+    @classmethod
+    def from_config(cls, config: AppConfig) -> Orchestrator:
+        """Build an Orchestrator with repo/branch configs loaded from disk — one call per channel."""
+        return cls(
+            config=config,
+            repos_config=load_repos_config(),
+            branches_config=load_branches_config(),
+        )
+
     def run_pipeline(self, ticket: JiraTicket, ui: PipelineUI) -> str:
         """Run the full pipeline with any UI adapter."""
         if not ticket.is_backend:
             ui.show_message(format_not_backend(ticket.key))
-            ui.show_result("skipped_not_backend", None)
-            return "skipped_not_backend"
+            ui.show_result(outcomes.SKIPPED_NOT_BACKEND, None)
+            return outcomes.SKIPPED_NOT_BACKEND
 
         try:
             return self._execute_pipeline(ticket, ui)
         except Exception as e:
             logger.exception(f"Pipeline failed for {ticket.key}")
             ui.show_message(format_error("pipeline", str(e)))
-            ui.show_result("error", None)
-            self.reports.save_result(ticket_key=ticket.key, outcome="error", error_message=str(e))
+            ui.show_result(outcomes.ERROR, None)
+            self.reports.save_result(ticket_key=ticket.key, outcome=outcomes.ERROR, error_message=str(e))
             self.reports.save_failure_context(
                 ticket_key=ticket.key,
                 stage="pipeline",
-                outcome="error",
+                outcome=outcomes.ERROR,
                 error_type=type(e).__name__,
                 error_message=str(e),
             )
-            return "error"
+            return outcomes.ERROR
 
     def _timed_stage(self, stage: Stage, ui: PipelineUI, metrics: PipelineMetrics):
         """Context manager: call on_stage_start/end and record timing."""
@@ -112,33 +122,30 @@ class Orchestrator:
             repo_name = resolve_repo(
                 self.repos_config, sentry_project, ticket.summary, ticket.description,
             )
+        if repo_name is None:
+            # Prompt outside the timed stage — human think-time must not pollute stage metrics.
+            # Dedupe: many Sentry slugs map to the same monorepo.
+            available = sorted({info["repo"] for info in self.repos_config.values()})
+            reply_text = ui.ask_choice(format_ask_repo(ticket.key), available)
+            repo_name = parse_repo_selection(reply_text, available)
             if repo_name is None:
-                repos_list = get_available_repos_list(self.repos_config)
-                available = [info["repo"] for info in self.repos_config.values()]
-                reply_text = ui.ask_choice(
-                    format_ask_repo(ticket.key, repos_list),
-                    available,
-                )
-                repo_name = parse_repo_selection(reply_text, available)
-                if repo_name is None:
-                    ui.show_message("Unknown repo. Cancelling.")
-                    ui.show_result("error", None)
-                    return "error"
+                ui.show_message("Unknown repo. Cancelling.")
+                ui.show_result(outcomes.ERROR, None)
+                return outcomes.ERROR
 
         repo_path = os.path.join(self.config.repos_base_path, repo_name)
 
-        # Resolve fix version (from ticket or by asking) and derive primary repo branch
+        # Resolve fix version (from ticket or by asking) — prompt outside the timed stage
+        version_num: str | None = None
+        if ticket.fix_version:
+            version_num = extract_fix_version_number(ticket.fix_version)
+        if version_num is None:
+            available_versions = sorted((self.branches_config.get("default") or {}).keys())
+            reply_text = ui.ask_choice(format_ask_fix_version(ticket.key), available_versions)
+            version_num = parse_branch_selection(reply_text)
+
+        # Derive primary repo branch
         with self._timed_stage(Stage.RESOLVE_BRANCH, ui, metrics):
-            version_num: str | None = None
-            if ticket.fix_version:
-                version_num = extract_fix_version_number(ticket.fix_version)
-            if version_num is None:
-                available_versions = sorted((self.branches_config.get("default") or {}).keys())
-                reply_text = ui.ask_choice(
-                    format_ask_fix_version(ticket.key, available_versions),
-                    available_versions,
-                )
-                version_num = parse_branch_selection(reply_text)
             base_branch = resolve_base_branch(self.branches_config, repo_name, version_num)
             if base_branch is None:
                 raise RuntimeError(
@@ -223,10 +230,10 @@ class Orchestrator:
             )
 
         if decision != "fix":
-            ui.show_message(format_skipped("user"))
-            ui.show_result("skipped", None)
-            self.reports.save_result(ticket_key=ticket.key, outcome="skipped")
-            return "skipped"
+            ui.show_message(format_skipped())
+            ui.show_result(outcomes.SKIPPED, None)
+            self.reports.save_result(ticket_key=ticket.key, outcome=outcomes.SKIPPED)
+            return outcomes.SKIPPED
 
         # Parse affected repos
         affected_repos = parse_affected_repos(
@@ -322,7 +329,7 @@ class Orchestrator:
             failed = [r for r in fix_results if not r["ok"]]
             error_msg = "; ".join(f"{r['repo']}: {r.get('error', 'unknown')}" for r in failed)
             ui.show_message(format_error("fix", f"Multi-repo fix failed: {error_msg}"))
-            ui.show_result("error", None)
+            ui.show_result(outcomes.ERROR, None)
             self.reports.save_result(
                 ticket_key=ticket.key, outcome="multi_repo_partial_failure",
                 error_message=error_msg,
@@ -341,7 +348,7 @@ class Orchestrator:
                 },
             )
             self._save_and_show_metrics(ticket.key, metrics, ui)
-            return "error"
+            return outcomes.ERROR
 
         # Review — upload to Slack, not PR
         with self._timed_stage(Stage.REVIEW, ui, metrics):
@@ -454,21 +461,21 @@ class Orchestrator:
                     f"Claude Code completed but made no file changes for {ticket.key}. "
                     f"The bug may require manual investigation.",
                 )
-                ui.show_result("no_changes", None)
-                self.reports.save_result(ticket_key=ticket.key, outcome="no_changes")
+                ui.show_result(outcomes.NO_CHANGES, None)
+                self.reports.save_result(ticket_key=ticket.key, outcome=outcomes.NO_CHANGES)
                 self._save_and_show_metrics(ticket.key, metrics, ui)
-                return "no_changes"
+                return outcomes.NO_CHANGES
 
             if is_multi_repo:
                 ui.show_message(format_pr_created_multi(pr_urls))
                 all_urls = [p["pr_url"] for p in pr_urls]
                 self.reports.save_result(
-                    ticket_key=ticket.key, outcome="fixed", pr_url=all_urls,
+                    ticket_key=ticket.key, outcome=outcomes.FIXED, pr_url=all_urls,
                 )
             else:
                 ui.show_message(format_pr_created(pr_urls[0]["pr_url"], pr_urls[0]["branch"], pr_urls[0]["base"]))
                 self.reports.save_result(
-                    ticket_key=ticket.key, outcome="fixed",
+                    ticket_key=ticket.key, outcome=outcomes.FIXED,
                     pr_url=pr_urls[0]["pr_url"], branch_name=pr_urls[0]["branch"],
                     base_branch=pr_urls[0]["base"],
                 )
@@ -484,6 +491,7 @@ class Orchestrator:
             cleanup_reply = ui.ask_choice(
                 f"Remove {len(fix_results)} worktree(s)?",
                 ["yes", "no"],
+                default="no",
             )
             if cleanup_reply.strip().lower() in ("yes", "y", "1"):
                 for r in fix_results:
@@ -493,8 +501,8 @@ class Orchestrator:
                 paths = ", ".join(f"`{r['worktree']}`" for r in fix_results)
                 ui.show_message(f"Worktrees kept: {paths}")
 
-        ui.show_result("fixed", pr_urls[0]["pr_url"] if pr_urls else None)
-        return "fixed"
+        ui.show_result(outcomes.FIXED, pr_urls[0]["pr_url"] if pr_urls else None)
+        return outcomes.FIXED
 
     def _save_and_show_metrics(
         self, ticket_key: str, metrics: PipelineMetrics, ui: PipelineUI,

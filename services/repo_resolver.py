@@ -42,9 +42,3 @@ def resolve_repo(
         return candidates[0][2]
 
     return None
-
-
-def get_available_repos_list(repos_config: dict) -> str:
-    """Return a formatted, sorted list of available repos for Slack fallback."""
-    repos = sorted(info["repo"] for info in repos_config.values())
-    return "\n".join(f"\u2022 `{repo}`" for repo in repos)

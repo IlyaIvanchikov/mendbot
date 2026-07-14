@@ -12,7 +12,13 @@ wheels/
 # Editor-local config
 .vscode/
 .serena/
+.claude/settings.local.json
+.claude/worktrees/
 
 # Pipeline reports (generated at runtime)
 reports/
-.envworktrees/
+.env
+worktrees/
+
+# Personal talk notes — stay local (files already tracked on main are unaffected)
+docs/conference/

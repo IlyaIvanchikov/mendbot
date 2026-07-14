@@ -11,6 +11,14 @@ from pathlib import Path
 import yaml
 
 
+def setup_logging(level: int) -> None:
+    """Configure root logging for a frontend channel (each channel picks its level)."""
+    logging.basicConfig(
+        level=level,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
+
+
 @dataclass
 class AppConfig:
     """Configuration object holding all app settings, like a TypeScript interface.
@@ -48,8 +56,10 @@ class AppConfig:
         else:
             docs_path = None
         return cls(
-            slack_bot_token=os.environ["SLACK_BOT_TOKEN"],
-            slack_app_token=os.environ["SLACK_APP_TOKEN"],
+            # Slack tokens are only needed by the slack channel; the slack
+            # frontend validates their presence with a clear error.
+            slack_bot_token=os.environ.get("SLACK_BOT_TOKEN", ""),
+            slack_app_token=os.environ.get("SLACK_APP_TOKEN", ""),
             repos_base_path=os.environ["REPOS_BASE_PATH"],
             github_org=os.environ["GITHUB_ORG"],
             jira_base_url=os.environ["JIRA_BASE_URL"],

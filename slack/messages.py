@@ -55,9 +55,9 @@ def format_pr_created_multi(prs: list[dict]) -> str:
     return "\n".join(parts)
 
 
-def format_skipped(user_id: str) -> str:
+def format_skipped() -> str:
     """Formats a message when the user skips the fix."""
-    return f":x: Skipped by <@{user_id}>"
+    return ":x: Skipped."
 
 
 def format_error(stage: str, error_message: str) -> str:
@@ -73,21 +73,19 @@ def format_not_backend(ticket_key: str) -> str:
     )
 
 
-def format_ask_repo(ticket_key: str, repos_list: str) -> str:
-    """Formats a prompt asking the user to pick a repo from the available list."""
+def format_ask_repo(ticket_key: str) -> str:
+    """Formats a prompt asking the user to pick a repo (options rendered by the channel adapter)."""
     return (
         f"I couldn't determine which repo {ticket_key} belongs to.\n"
-        f"Please reply with the repo name from the list below:\n\n"
-        f"{repos_list}"
+        f"Please pick one of the available repos:"
     )
 
 
-def format_ask_fix_version(ticket_key: str, versions: list[str]) -> str:
-    """Formats a prompt asking the user for the target fix version."""
-    options = " or ".join(f"`{v}`" for v in versions)
+def format_ask_fix_version(ticket_key: str) -> str:
+    """Formats a prompt asking for the target fix version (options rendered by the channel adapter)."""
     return (
         f"No fix version found on {ticket_key}.\n"
-        f"Which fix version should I target? Reply with {options}."
+        f"Which fix version should I target?"
     )
 
 

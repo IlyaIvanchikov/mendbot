@@ -16,8 +16,9 @@ from services.jira_attachments import (
 
 logger = logging.getLogger(__name__)
 
+TICKET_KEY_PATTERN = r"[A-Z][A-Z0-9]+-\d+"
 JIRA_URL_PATTERN = re.compile(
-    r"https?://[a-zA-Z0-9.-]+\.atlassian\.net/browse/([A-Z][A-Z0-9]+-\d+)"
+    rf"https?://[a-zA-Z0-9.-]+\.atlassian\.net/browse/({TICKET_KEY_PATTERN})"
 )
 
 SENTRY_LINK_PATTERN = re.compile(

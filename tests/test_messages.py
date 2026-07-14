@@ -18,8 +18,9 @@ def test_format_pr_created_message():
 def test_format_skipped_message():
     from slack.messages import format_skipped
 
-    msg = format_skipped("U12345")
-    assert "U12345" in msg
+    msg = format_skipped()
+    assert "Skipped" in msg
+    assert "<@" not in msg  # no raw mention markup — message is channel-neutral
 
 
 def test_format_error_message():
@@ -40,10 +41,10 @@ def test_format_not_backend_message():
 def test_format_ask_repo_message():
     from slack.messages import format_ask_repo
 
-    repos_list = "• `billing-service`\n• `core-api`"
-    msg = format_ask_repo("PROJ-32613", repos_list)
-    assert "billing-service" in msg
+    msg = format_ask_repo("PROJ-32613")
     assert "PROJ-32613" in msg
+    # options are rendered by the channel adapter, not embedded in the prompt
+    assert "•" not in msg
 
 
 def test_format_short_diagnostic():

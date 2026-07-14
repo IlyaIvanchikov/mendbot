@@ -8,7 +8,7 @@ import threading
 from slack_bolt import App
 from slack_bolt.adapter.socket_mode import SocketModeHandler
 
-from config import AppConfig, load_repos_config, load_branches_config
+from config import AppConfig
 from pipeline.orchestrator import Orchestrator
 from services.jira import parse_ticket_key, fetch_ticket
 from slack.adapter import SlackUI
@@ -43,9 +43,6 @@ def create_app(config: AppConfig) -> tuple[App, Orchestrator]:
     """Sets up the Slack Bolt app with event handlers and returns the app and orchestrator."""
     app = App(token=config.slack_bot_token)
 
-    repos_config = load_repos_config()
-    branches_config = load_branches_config()
-
     thread_waiter = ThreadWaiter()
 
     def _forward_thread_reply(event: dict, *, strip_mention: bool = False) -> bool:
@@ -62,11 +59,7 @@ def create_app(config: AppConfig) -> tuple[App, Orchestrator]:
         thread_waiter.receive_reply(channel, thread_ts, text, user)
         return True
 
-    orchestrator = Orchestrator(
-        config=config,
-        repos_config=repos_config,
-        branches_config=branches_config,
-    )
+    orchestrator = Orchestrator.from_config(config)
 
     def _process_jira_url(event, client):
         """Shared handler for messages and mentions containing Jira URLs."""

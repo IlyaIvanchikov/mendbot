@@ -73,15 +73,6 @@ def test_resolve_prefers_more_specific_match():
     assert result2 == "acme-authorisation-backend"
 
 
-def test_available_repos_list(repos_config):
-    """Returns a formatted list of available repos for Slack fallback."""
-    from services.repo_resolver import get_available_repos_list
-
-    result = get_available_repos_list(repos_config)
-    assert "billing-service" in result
-    assert "core-api" in result
-
-
 def test_real_config_resolves_by_uppercase_sentry_short_id():
     """The production repos.yaml keys are the UPPERCASE Sentry short-id prefix
     (what parse_sentry_info returns, e.g. "BILLING-SERVICE" from "[BILLING-SERVICE-5DB](…)"),

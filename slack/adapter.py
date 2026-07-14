@@ -56,8 +56,9 @@ class SlackUI:
             )
         return "skip"
 
-    def ask_choice(self, prompt: str, options: list[str]) -> str:
-        self.show_message(prompt)
+    def ask_choice(self, prompt: str, options: list[str], default: str | None = None) -> str:
+        bullets = "\n".join(f"• `{option}`" for option in options)
+        self.show_message(f"{prompt}\n\n{bullets}")
         reply = self.wait_for_reply(self.channel, self.message_ts)
         return reply["text"]
 

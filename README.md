@@ -66,7 +66,8 @@ cd mendbot
 uv sync
 cp .env.example .env
 # edit .env, config/repos.yaml, and config/branches.yaml for your org
-uv run python main.py
+uv run python main.py                 # Slack bot (default channel)
+uv run python main.py cli PROJ-123   # or run a ticket straight from the terminal
 ```
 
 ## Prerequisites
@@ -142,11 +143,28 @@ Create a Slack app with:
 
 ## Usage
 
+The entry point dispatches by **channel**: `slack` (default) or `cli`. Each channel is a package implementing the same `PipelineUI` protocol — a new channel (telegram, discord, ...) is a `<channel>/frontend.py` plus one entry in `main.py`'s `FRONTENDS` registry.
+
+### Slack channel
+
 1. Post a Jira ticket URL in the configured Slack channel
 2. The bot reacts with 👀 and starts processing
 3. It posts the diagnosis (root cause, affected files, proposed fix) to the thread
 4. Reply `fix` to apply it, or `skip` to stop
 5. On `fix`, the bot verifies, reviews, and opens a PR, then posts the PR link back to the thread
+
+### CLI channel (no Slack)
+
+```bash
+uv run python main.py cli PROJ-12345                   # interactive: prompts fix/skip
+uv run python main.py cli https://…/browse/PROJ-12345  # URLs work too
+uv run python main.py cli PROJ-1 PROJ-2                # several tickets, sequential
+uv run python main.py cli PROJ-12345 --yes             # auto-approve the fix
+uv run python main.py cli PROJ-12345 --diagnose-only   # report only, never fix
+uv run python main.py cli PROJ-12345 --verbose         # show INFO logs
+```
+
+Same pipeline, same report artifacts — stage progress, the diagnosis report, and PR links render in the terminal. Exit code is non-zero if any ticket errored (deliberate skips exit 0). `--yes` auto-answers the fix/skip gate and takes the safe default on the worktree-cleanup question; unknown repo or missing fix version still prompt. Slack credentials are not required for this channel.
 
 ## Multi-model review
 
